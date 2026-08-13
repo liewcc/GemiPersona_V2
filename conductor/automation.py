@@ -106,12 +106,20 @@ def _inject_ratio(prompt, ratio):
 
 
 def filter_ghost_profiles(profiles: list) -> list:
-    """Drop profile entries whose browser_user_data directory doesn't exist on disk."""
+    """Drop profile entries whose browser_user_data directory doesn't exist on disk
+    or whose dir is in bypassed_profiles (unless bypassing all)."""
     user_data_root = os.path.join(ENGINE_DIR, "browser_user_data")
-    return [
+    valid_profiles = [
         p for p in profiles
         if p.get("dir") and os.path.isdir(os.path.join(user_data_root, p["dir"]))
     ]
+    bypassed = _load_root_config().get("bypassed_profiles")
+    if not isinstance(bypassed, list):
+        bypassed = []
+    filtered = [p for p in valid_profiles if p.get("dir") not in bypassed]
+    # ponytail: safety guard - ignore bypass list if filtering leaves zero profiles
+    return filtered if filtered else valid_profiles
+
 
 def _load_root_config():
     try:
@@ -870,8 +878,18 @@ class AutomationManager:
         next_user = next_profile.get("email") or next_profile.get("name")
         
         initial = self.automation_status["initial_user"]
+        anchor_idx = -1
+        for i, p in enumerate(profiles):
+            if p.get("email") == initial or p.get("name") == initial:
+                anchor_idx = i
+                break
+        if anchor_idx == -1:
+            # ponytail: re-anchoring keeps the wraparound detectable when the original anchor leaves the rotation.
+            initial = profiles[0].get("email") or profiles[0].get("name")
+            self.automation_status["initial_user"] = initial
+            anchor_idx = 0
         
-        if next_user == initial:
+        if next_idx == anchor_idx:
             loop_ctrl = self.config.get("automation", {}).get("loop_control", {})
             inf_en = loop_ctrl.get("infinite_loop_enabled", False)
             if not inf_en:

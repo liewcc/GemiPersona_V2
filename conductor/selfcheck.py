@@ -10,6 +10,66 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from server import app
 
+def test_filter_ghost_profiles():
+    print("Testing filter_ghost_profiles...")
+    import automation
+
+    real_isdir = automation.os.path.isdir
+    real_load_config = automation._load_root_config
+
+    fake_existing = {"p1", "p2", "p3"}
+    fake_config = {}
+
+    def fake_isdir(path):
+        return os.path.basename(path) in fake_existing
+
+    def fake_load_root_config():
+        return fake_config
+
+    automation.os.path.isdir = fake_isdir
+    automation._load_root_config = fake_load_root_config
+
+    try:
+        profiles = [{"dir": "p1"}, {"dir": "p2"}, {"dir": "p3"}, {"dir": "ghost"}]
+
+        # 1. With no bypass list configured, existing dirs survive and ghost dirs are dropped
+        fake_config = {}
+        res = automation.filter_ghost_profiles(profiles)
+        assert res == [{"dir": "p1"}, {"dir": "p2"}, {"dir": "p3"}], (
+            "With no bypass list configured, behaviour must remain unchanged so existing profile dirs survive and ghost dirs are dropped"
+        )
+
+        # 2. A profile whose dir is in bypassed_profiles is removed from the returned list
+        fake_config = {"bypassed_profiles": ["p2"]}
+        res = automation.filter_ghost_profiles(profiles)
+        assert res == [{"dir": "p1"}, {"dir": "p3"}], (
+            "A profile whose dir is in bypassed_profiles must be removed from the returned list so skipped accounts are not rotated to"
+        )
+
+        # 3. CRITICAL: When bypassed_profiles contains every existing profile, return full non-empty list
+        fake_config = {"bypassed_profiles": ["p1", "p2", "p3"]}
+        res = automation.filter_ghost_profiles(profiles)
+        assert res == [{"dir": "p1"}, {"dir": "p2"}, {"dir": "p3"}], (
+            "When bypassed_profiles contains every existing profile, filter_ghost_profiles must return "
+            "the full non-empty list rather than an empty one because an empty return here would make "
+            "the automation loop end the run or fail to rotate"
+        )
+
+        # 4. Malformed bypassed_profiles (string or None) is treated as empty and does not raise
+        for malformed in (None, "p1", 123):
+            fake_config = {"bypassed_profiles": malformed}
+            res = automation.filter_ghost_profiles(profiles)
+            assert res == [{"dir": "p1"}, {"dir": "p2"}, {"dir": "p3"}], (
+                f"A malformed bypassed_profiles value ({malformed!r}) must be treated as empty and "
+                "not raise an exception"
+            )
+    finally:
+        automation.os.path.isdir = real_isdir
+        automation._load_root_config = real_load_config
+
+    print("[OK] filter_ghost_profiles passed")
+
+
 def main():
     print("Running selfcheck...")
 
@@ -349,6 +409,8 @@ def main():
         "a double-wrapped payload has no models at the top level and must not "
         "be mistaken for a good scan")
     print("[OK] Discovery persistence passed")
+
+    test_filter_ghost_profiles()
 
     print("[OK] All selfchecks passed!")
 

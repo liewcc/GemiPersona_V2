@@ -193,10 +193,11 @@
 
         /* Individual account row cards inside the sidebar */
         .account-card {
+            position: relative;
             background: rgba(0,0,0,0.2);
             border: 1px solid var(--border);
             border-radius: var(--radius-sm);
-            padding: 8px 9px;
+            padding: 8px 28px 8px 9px;
             display: flex;
             flex-direction: column;
             gap: 2px;
@@ -206,6 +207,15 @@
         .account-card.is-active {
             border-color: var(--border-focus);
             background: rgba(163, 100, 255, 0.08);
+        }
+
+        .account-card.is-bypassed {
+            opacity: 0.55;
+        }
+
+        .account-card.is-bypassed .acct-name {
+            text-decoration: line-through;
+            color: var(--text-muted);
         }
 
         .account-card .acct-name {
@@ -222,6 +232,19 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+        }
+
+        .account-card .acct-bypass {
+            position: absolute;
+            right: 6px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: transparent;
+            border: none;
+            font-size: 11px;
+            cursor: pointer;
+            padding: 2px;
+            line-height: 1;
         }
 
         /* Rebuilt Tab 2 Styles: Split Panel Dashboard & Timeline */
@@ -1490,6 +1513,7 @@
                 const profiles = statusResp.profiles || [];
                 const activeProfile = config.active_profile;
                 const activeUser = config.active_user;
+                const bypassed = Array.isArray(config.bypassed_profiles) ? config.bypassed_profiles : [];
                 const container = document.getElementById('accountStatusList');
                 if (!container) return;
                 
@@ -1506,9 +1530,10 @@
                     const email = p.email || '';
                     const name = p.name || '';
                     const isActive = hasActiveProfileMatch ? (dir === activeProfile) : (email === activeUser);
+                    const isBypassed = bypassed.includes(dir);
                     
                     const card = document.createElement('div');
-                    card.className = 'account-card' + (isActive ? ' is-active' : '');
+                    card.className = 'account-card' + (isActive ? ' is-active' : '') + (isBypassed ? ' is-bypassed' : '');
                     
                     const nameEl = document.createElement('div');
                     nameEl.className = 'acct-name';
@@ -1519,6 +1544,27 @@
                     metaEl.className = 'acct-meta';
                     metaEl.textContent = isActive ? 'ACTIVE' : name || dir;
                     card.appendChild(metaEl);
+
+                    const bypassBtn = document.createElement('button');
+                    bypassBtn.className = 'acct-bypass';
+                    bypassBtn.textContent = isBypassed ? '🚫' : '✅';
+                    bypassBtn.title = isBypassed ? 'Account bypassed. Click to re-enable in rotation.' : 'Account active. Click to bypass from rotation.';
+                    bypassBtn.addEventListener('click', async (e) => {
+                        e.stopPropagation();
+                        const newList = isBypassed 
+                            ? bypassed.filter(d => d !== dir) 
+                            : [...bypassed, dir];
+
+                        // Bypass All Guard: Ensure at least one account remains active in automation rotation
+                        if (profiles.length > 0 && profiles.every(p => newList.includes(p.dir || ''))) {
+                            bypassBtn.title = 'Cannot bypass all accounts. At least one account must remain active.';
+                            return;
+                        }
+
+                        await api.saveConfig({ bypassed_profiles: newList });
+                        await updateAccountStatusPanel();
+                    });
+                    card.appendChild(bypassBtn);
                     
                     container.appendChild(card);
                 });
