@@ -160,93 +160,6 @@
             overflow: hidden;
         }
 
-        /* ── In-sidebar Account Status block ─────────────────────── */
-        .sidebar-account-panel {
-            margin-top: 16px;
-            padding: 12px 10px;
-            border-top: 1px solid var(--border);
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            flex-grow: 1;            /* pushes to fill remaining sidebar height */
-            /* min-height:0 is what actually lets overflow-y work: a flex item
-               defaults to min-height:auto, i.e. its content height, so without
-               this the panel grows past the sidebar instead of scrolling. */
-            min-height: 0;
-            overflow-y: auto;
-            transition: opacity 0.2s ease;
-        }
-
-        .sidebar-account-panel.hidden {
-            display: none;
-        }
-
-        .sidebar-account-title {
-            font-size: 9px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.8px;
-            color: #a0a0ff;
-            margin-bottom: 4px;
-            white-space: nowrap;
-        }
-
-        /* Individual account row cards inside the sidebar */
-        .account-card {
-            position: relative;
-            background: rgba(0,0,0,0.2);
-            border: 1px solid var(--border);
-            border-radius: var(--radius-sm);
-            padding: 8px 28px 8px 9px;
-            display: flex;
-            flex-direction: column;
-            gap: 2px;
-            transition: border-color 0.18s ease;
-        }
-
-        .account-card.is-active {
-            border-color: var(--border-focus);
-            background: rgba(163, 100, 255, 0.08);
-        }
-
-        .account-card.is-bypassed {
-            opacity: 0.55;
-        }
-
-        .account-card.is-bypassed .acct-name {
-            text-decoration: line-through;
-            color: var(--text-muted);
-        }
-
-        .account-card .acct-name {
-            font-size: 11px;
-            font-weight: 600;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .account-card .acct-meta {
-            font-size: 9px;
-            color: var(--text-muted);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .account-card .acct-bypass {
-            position: absolute;
-            right: 6px;
-            top: 50%;
-            transform: translateY(-50%);
-            background: transparent;
-            border: none;
-            font-size: 11px;
-            cursor: pointer;
-            padding: 2px;
-            line-height: 1;
-        }
-
         /* Rebuilt Tab 2 Styles: Split Panel Dashboard & Timeline */
         .split-layout {
             display: grid;
@@ -646,6 +559,7 @@
     <!-- Script Integrations -->
     <script src="js/chart.min.js"></script>
     <script src="js/api.js"></script>
+    <script src="js/account_status.js"></script>
     <script>
         let eventHistoryChartInstance = null;
         let insightsChartInstance = null;
@@ -1500,76 +1414,6 @@
                     fetchInsightsTab();
                     tabLoadedFlags['tab-insights'] = true;
                 }
-            }
-        }
-
-        // ── Sidebar Account Status Panel ──
-        async function updateAccountStatusPanel() {
-            try {
-                const [config, statusResp] = await Promise.all([
-                    api.getConfig().catch(() => ({})),
-                    api.getProfilesStatus().catch(() => ({ profiles: [] }))
-                ]);
-                const profiles = statusResp.profiles || [];
-                const activeProfile = config.active_profile;
-                const activeUser = config.active_user;
-                const bypassed = Array.isArray(config.bypassed_profiles) ? config.bypassed_profiles : [];
-                const container = document.getElementById('accountStatusList');
-                if (!container) return;
-                
-                container.innerHTML = '';
-                if (profiles.length === 0) {
-                    container.innerHTML = '<span style="font-size:11px; color:var(--text-muted);">No profiles found</span>';
-                    return;
-                }
-                
-                const hasActiveProfileMatch = profiles.some(p => p.dir === activeProfile);
-                
-                profiles.forEach(p => {
-                    const dir = p.dir || '';
-                    const email = p.email || '';
-                    const name = p.name || '';
-                    const isActive = hasActiveProfileMatch ? (dir === activeProfile) : (email === activeUser);
-                    const isBypassed = bypassed.includes(dir);
-                    
-                    const card = document.createElement('div');
-                    card.className = 'account-card' + (isActive ? ' is-active' : '') + (isBypassed ? ' is-bypassed' : '');
-                    
-                    const nameEl = document.createElement('div');
-                    nameEl.className = 'acct-name';
-                    nameEl.textContent = email || name || dir;
-                    card.appendChild(nameEl);
-                    
-                    const metaEl = document.createElement('div');
-                    metaEl.className = 'acct-meta';
-                    metaEl.textContent = isActive ? 'ACTIVE' : name || dir;
-                    card.appendChild(metaEl);
-
-                    const bypassBtn = document.createElement('button');
-                    bypassBtn.className = 'acct-bypass';
-                    bypassBtn.textContent = isBypassed ? '🚫' : '✅';
-                    bypassBtn.title = isBypassed ? 'Account bypassed. Click to re-enable in rotation.' : 'Account active. Click to bypass from rotation.';
-                    bypassBtn.addEventListener('click', async (e) => {
-                        e.stopPropagation();
-                        const newList = isBypassed 
-                            ? bypassed.filter(d => d !== dir) 
-                            : [...bypassed, dir];
-
-                        // Bypass All Guard: Ensure at least one account remains active in automation rotation
-                        if (profiles.length > 0 && profiles.every(p => newList.includes(p.dir || ''))) {
-                            bypassBtn.title = 'Cannot bypass all accounts. At least one account must remain active.';
-                            return;
-                        }
-
-                        await api.saveConfig({ bypassed_profiles: newList });
-                        await updateAccountStatusPanel();
-                    });
-                    card.appendChild(bypassBtn);
-                    
-                    container.appendChild(card);
-                });
-            } catch (err) {
-                console.error("Failed to update account status panel:", err);
             }
         }
 
