@@ -280,16 +280,6 @@ class AutomationManager:
         async with httpx.AsyncClient(timeout=300.0) as client:
             return await client.get(url)
 
-    async def _drop_selection(self, kind: str, value: str):
-        """A saved selection is not on the page any more, so it is silently not
-        applied and the web app falls back to its own default. Say so in the run
-        log — at debug level the user had no way to learn their chosen model was
-        never used."""
-        msg = (f"[automation] selected {kind} '{value}' is no longer in the "
-               f"web app's menu — leaving it unset for this run")
-        logger.warning(msg)
-        await self.log_to_engine(msg, "warning")
-
     async def log_to_engine(self, message: str, level: str = "info"):
         try:
             await self._post("/engine/log", {"message": message, "level": level})
@@ -429,17 +419,16 @@ class AutomationManager:
                 # Web tool set is static; never rescan for the rest of this
                 # conductor process (redo / continue / account switch included).
                 # Gated on a scan that found something: clearing the flag on an
-                # empty scan (selector drift) poisoned the whole process — it
-                # would never get another chance to scan, and every model/tool
-                # check below silently degrades to a no-op when models is empty.
+                # empty scan (selector drift) poisoned the whole process: it
+                # would never get another chance to fill the UI menus.
                 if models:
                     self._needs_discovery = False
 
                 # Persist the scan so the setup UI has menu options to show
                 # before any scan has run this session (otherwise the dropdowns
-                # only ever hold the saved selection). Display-only: the checks
-                # below still validate against this live scan, never against the
-                # stored copy, which may predate a menu change on the web app.
+                # only ever hold the saved selection). Display-only: the scan
+                # has missed items that were really on the page, so it never
+                # decides what gets applied.
                 # Written only when the scan actually found models — a success
                 # with empty results (selector drift) must not wipe the last
                 # good menu.
@@ -455,32 +444,6 @@ class AutomationManager:
                     except Exception as disc_err:
                         logger.warning(f"Failed to persist discovery for the UI: {disc_err}")
 
-                if sel_model and models:
-                    if sel_model not in models:
-                        await self._drop_selection("model", sel_model)
-                        model_to_apply = None
-
-                if sel_thinking and thinking_levels:
-                    if sel_thinking not in thinking_levels:
-                        await self._drop_selection("thinking level", sel_thinking)
-                        thinking_to_apply = None
-
-                if sel_tool and main_tools:
-                    if sel_tool in main_tools:
-                        if sel_tool in sub_tools:
-                            if sel_sub_tool and sub_tools.get(sel_tool):
-                                if sel_sub_tool in sub_tools[sel_tool]:
-                                    tool_to_apply = sel_sub_tool
-                                else:
-                                    await self._drop_selection(f"sub-tool under '{sel_tool}'", sel_sub_tool)
-                                    tool_to_apply = None
-                            else:
-                                tool_to_apply = sel_sub_tool
-                        else:
-                            tool_to_apply = sel_tool
-                    else:
-                        await self._drop_selection("tool", sel_tool)
-                        tool_to_apply = None
             elif discovery_res.get("status") != "skipped":
                 # A provider-level failure now surfaces as HTTP 500 with FastAPI's
                 # {"detail": ...}, so fall back to that key or the reason is lost.
@@ -488,11 +451,18 @@ class AutomationManager:
                 logger.warning(f"Discovery scan failed: {reason}. Applying settings directly from config.")
             
             _step("apply_settings")
-            await self._post("/browser/apply_settings", {
+            # Apply the saved selections as they are and report only what the
+            # page itself could not select.
+            apply_res = (await self._post("/browser/apply_settings", {
                 "model": model_to_apply,
                 "tool": tool_to_apply,
                 "thinking_level": thinking_to_apply
-            })
+            })).json()
+            summary = apply_res.get("message") or apply_res.get("detail") or ""
+            if apply_res.get("status") != "success" or "not found" in summary:
+                msg = f"[automation] settings not fully applied: {summary}"
+                logger.warning(msg)
+                await self.log_to_engine(msg, "warning")
             
             if has_files:
                 _step("attach_files")
