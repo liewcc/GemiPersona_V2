@@ -12,6 +12,11 @@ const api = {
         if (body) {
             options.body = JSON.stringify(body);
         }
+        // Give up on slow GET polls so they cannot hold the few connections to the
+        // conductor; actions (POST) keep no timeout since they may legitimately run long.
+        if (method === 'GET') {
+            options.signal = AbortSignal.timeout(10000);
+        }
 
         try {
             const response = await fetch(`${API_BASE_URL}${endpoint}`, options);

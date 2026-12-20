@@ -676,8 +676,16 @@
     <script src="js/account_status.js"></script>
     <script>
         // Same cadence as Account Health's status poll, so a rotation shows up here too.
-        updateAccountStatusPanel();
-        setInterval(updateAccountStatusPanel, 3000);
+        // Skip a tick while the previous poll is still in flight, so slow
+        // responses cannot pile up and starve user actions of connections.
+        let _panelBusy = false;
+        const _pollPanel = async () => {
+            if (_panelBusy) return;
+            _panelBusy = true;
+            try { await updateAccountStatusPanel(); } finally { _panelBusy = false; }
+        };
+        _pollPanel();
+        setInterval(_pollPanel, 3000);
     </script>
     <script>
         let localConfig = {};
@@ -3217,10 +3225,16 @@
                 }
             }, 500);
 
-            setInterval(() => {
-                updateAccountStatus();
-                updateAutomationStats();
-                refreshLogs();
+            // Skip a tick while the previous one is still running: during browser work
+            // the engine answers slowly, and stacked polls used to fill all 6 connections
+            // to the conductor, so Stop Loop waited behind them.
+            let _pollBusy = false;
+            setInterval(async () => {
+                if (_pollBusy) return;
+                _pollBusy = true;
+                try {
+                    await Promise.allSettled([updateAccountStatus(), updateAutomationStats(), refreshLogs()]);
+                } finally { _pollBusy = false; }
             }, 3000);
         });
     </script>
