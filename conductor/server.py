@@ -534,7 +534,12 @@ async def stop_all():
 @app.api_route("/engine/{path:path}", methods=["GET", "POST"])
 @app.api_route("/browser/{path:path}", methods=["GET", "POST"])
 async def proxy_to_engine(request: Request, path: str):
+    # TEMP-RELOGIN-TIMING - remove after diagnosing the slow Re-login
+    _tt = path in ("stop", "start", "start_registration", "stop_registration", "re_login") and request.method == "POST"
+    _t0 = time.time()
+    if _tt: logger.info(f"[TIMING] {path} begin")
     await ensure_service()
+    if _tt: logger.info(f"[TIMING] {path} ensure_service {time.time()-_t0:.1f}s")
     
     url = get_engine_url() + request.url.path
     query = request.url.query
@@ -558,6 +563,7 @@ async def proxy_to_engine(request: Request, path: str):
             ct = resp.headers.get("content-type", "") or ""
             if ct.startswith("application/json") and "charset" not in ct.lower():
                 ct = "application/json; charset=utf-8"
+            if _tt: logger.info(f"[TIMING] {path} done {resp.status_code} total {time.time()-_t0:.1f}s")  # TEMP-RELOGIN-TIMING
             return Response(content=resp.content, status_code=resp.status_code, media_type=ct)
     except Exception as e:
         logger.error(f"Proxy error: {e}")

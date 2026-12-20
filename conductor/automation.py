@@ -134,19 +134,25 @@ async def do_account_switch(get_engine_url_fn, ensure_service_fn, username: str,
     chromium -> remove sandbox junctions -> sleep -> start), shared by the
     /account/switch HTTP endpoint (server.py) and the automation loop's
     rotation/quota paths, so both go through identical, tested logic."""
+    _t0 = time.time()  # TEMP-RELOGIN-TIMING
+    _tm = lambda step: logger.info(f"[TIMING] account_switch {step} at {time.time()-_t0:.1f}s")  # TEMP-RELOGIN-TIMING
+    _tm("begin")
     if ensure_service_fn:
         await ensure_service_fn()
+    _tm("ensure_service done")
     base = get_engine_url_fn()
     async with httpx.AsyncClient(timeout=300.0) as client:
         try:
             await client.post(f"{base}/engine/stop")
         except Exception:
             pass
+        _tm("engine/stop done")
 
         await client.post(
             f"{base}/engine/config",
             json={"active_profile": profile_dir, "active_user": username},
         )
+        _tm("config saved")
 
         try:
             subprocess.run(
@@ -171,6 +177,7 @@ async def do_account_switch(get_engine_url_fn, ensure_service_fn, username: str,
             except Exception:
                 pass
 
+        _tm("chrome kill + junctions done")
         await asyncio.sleep(1)
 
         cfg = _load_root_config()
@@ -185,6 +192,7 @@ async def do_account_switch(get_engine_url_fn, ensure_service_fn, username: str,
             start_payload["active_service"] = active_service
         start_resp = await client.post(f"{base}/engine/start", json=start_payload)
         engine_start = start_resp.json() if start_resp.status_code == 200 else {"error": start_resp.text}
+        _tm("engine/start done")
 
     junction_target = None
     try:
