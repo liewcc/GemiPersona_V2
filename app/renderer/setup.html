@@ -2810,15 +2810,7 @@
                         }
                     }
 
-                    // ── Tray notification on new automation images ────────────
-                    if (currentSuccesses > _lastKnownSuccesses && _lastKnownSuccesses > 0) {
-                        const delta = currentSuccesses - _lastKnownSuccesses;
-                        if (window.electronAPI && localConfig.notifications_enabled !== false) {
-                            const saveDir = document.getElementById('saveDirInput').value || '';
-                            const silent = localConfig.notification_sound_enabled === false;
-                            window.electronAPI.notifyDownload(delta, saveDir, silent);
-                        }
-                    }
+                    // New-image notifications are sent by app/main.js (pollAutomationImages).
                     // Automation advances name_start in config.json each cycle; mirror it
                     // into the Start No. box so the UI never sends back a stale number.
                     if (currentSuccesses > _lastKnownSuccesses) {

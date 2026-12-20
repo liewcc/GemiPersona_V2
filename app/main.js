@@ -210,6 +210,33 @@ ipcMain.on('notify-download', (event, { count, saveDir, silent, imagePath }) => 
   showDownloadNotification(count, saveDir, silent, imagePath);
 });
 
+// ── New-image watcher: polls conductor automation stats from the main process,
+// so notifications fire whichever page is open (pages are full navigations).
+let _lastSuccesses = null;
+function pollAutomationImages() {
+  const req = http.get({ hostname: '127.0.0.1', port: 18101, path: '/browser/automation/stats', timeout: 2000 }, (res) => {
+    let body = '';
+    res.on('data', (c) => { body += c; });
+    res.on('end', () => {
+      let cur;
+      try { cur = JSON.parse(body).successes || 0; } catch (e) { return; }
+      if (_lastSuccesses !== null) {
+        // Counter dropped = a new run started from 0; count from 0 so its first image notifies.
+        const base = cur < _lastSuccesses ? 0 : _lastSuccesses;
+        if (cur > base) {
+          const config = loadConfig();
+          if (config.notifications_enabled !== false) {
+            showDownloadNotification(cur - base, config.save_dir || '', config.notification_sound_enabled === false);
+          }
+        }
+      }
+      _lastSuccesses = cur;
+    });
+  });
+  req.on('timeout', () => req.destroy());
+  req.on('error', () => {});
+}
+
 // ── Tray balloon / system notification helper ─────────────────────────────────
 function showDownloadNotification(count, saveDir, silent = false, imagePath = '') {
   if (!tray) return;
@@ -1133,14 +1160,28 @@ if (!gotTheLock) {
 
   app.whenReady().then(() => {
     // Set app user model ID for Windows notifications to work properly
+    // The old id 'com.liewcc.gemipersona.v2' is muted in the Windows notification DB; do not reuse it.
     if (process.platform === 'win32') {
-      app.setAppUserModelId('com.liewcc.gemipersona.v2');
+      app.setAppUserModelId('GemiPersona.V2');
+      // Windows only delivers toasts from an unpackaged app whose AppUserModelId
+      // is on a Start Menu shortcut; without it notifications are silently dropped.
+      const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'GemiPersona V2.lnk');
+      if (!fs.existsSync(lnk)) {
+        try {
+          shell.writeShortcutLink(lnk, 'create', {
+            target: process.execPath, args: `"${app.getAppPath()}"`, cwd: app.getAppPath(),
+            icon: path.join(__dirname, '..', 'assets', 'sys_img', 'icon_no_BG.png').replace(/\.png$/, '.ico'),
+            appUserModelId: 'GemiPersona.V2'
+          });
+        } catch (e) { console.error('Start Menu shortcut failed (non-fatal):', e); }
+      }
     }
 
     startEngine();
     // Tray is non-essential; a tray/icon failure must never block window creation.
     try { createTray(); } catch (e) { console.error('createTray failed (non-fatal):', e); }
     createWindow();
+    setInterval(pollAutomationImages, 3000);
 
     app.on('activate', function () {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
