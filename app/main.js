@@ -1166,15 +1166,15 @@ if (!gotTheLock) {
       // Windows only delivers toasts from an unpackaged app whose AppUserModelId
       // is on a Start Menu shortcut; without it notifications are silently dropped.
       const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'GemiPersona V2.lnk');
-      if (!fs.existsSync(lnk)) {
-        try {
-          shell.writeShortcutLink(lnk, 'create', {
-            target: process.execPath, args: `"${app.getAppPath()}"`, cwd: app.getAppPath(),
-            icon: path.join(__dirname, '..', 'assets', 'sys_img', 'icon_no_BG.png').replace(/\.png$/, '.ico'),
-            appUserModelId: 'GemiPersona.V2'
-          });
-        } catch (e) { console.error('Start Menu shortcut failed (non-fatal):', e); }
-      }
+      // The taskbar takes its icon from this shortcut (matched by AppUserModelId), so it
+      // is rewritten every start to keep the icon right. iconIndex is required with icon.
+      try {
+        shell.writeShortcutLink(lnk, 'create', {
+          target: process.execPath, args: `"${app.getAppPath()}"`, cwd: app.getAppPath(),
+          icon: path.join(__dirname, '..', 'assets', 'sys_img', 'icon_no_BG.ico'), iconIndex: 0,
+          appUserModelId: 'GemiPersona.V2'
+        });
+      } catch (e) { console.error('Start Menu shortcut failed (non-fatal):', e); }
     }
 
     startEngine();
